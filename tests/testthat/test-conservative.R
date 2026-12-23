@@ -27,3 +27,16 @@ test_that("genus filtering happens before fuzzy ranking", {
   expect_equal(match_same_genus("Mesua borneensis", choices, 3, 0.2), choices[2])
   expect_true(is.na(match_same_genus("Mesua", "Musa", 2, 0.35)))
 })
+
+test_that("conservative matching handles empty batches and exact-only queries", {
+  expect_identical(match_same_genus(character(), "Aster", 1, 0.2), character())
+  ref <- sample_taxonomic_resources()
+  ref$canonical_name[1] <- "Boronia × serrulata"
+  prep <- prepare_taxonomic_resources(ref, conservative = TRUE)
+  hybrid <- align_taxa("Boronia serrulata", prep, fuzzy_matches = FALSE)
+  expect_equal(hybrid$alignment_code, "match_01e_unsigned_hybrid")
+  miss <- align_taxa("Boronja serulata", prep, fuzzy_matches = FALSE)
+  expect_true(is.na(miss$aligned_name))
+  typo <- align_taxa("Boronja serulata", prep, imprecise_fuzzy_matches = TRUE)
+  expect_true(is.na(typo$aligned_name))
+})
