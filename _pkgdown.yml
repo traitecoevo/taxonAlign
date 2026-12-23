@@ -38,3 +38,4 @@ reference:
   - taxonomic_reference_schema
   - check_taxonomic_reference
   - prepare_taxonomic_resources
+  - with_gbif_scope
