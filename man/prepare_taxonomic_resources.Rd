@@ -6,7 +6,8 @@
 \usage{
 prepare_taxonomic_resources(
   taxonomic_resources = NULL,
-  taxon_ranks_to_check = NULL
+  taxon_ranks_to_check = NULL,
+  conservative = FALSE
 )
 }
 \arguments{
@@ -27,6 +28,12 @@ other column names onto this format interactively, see \code{taxonAlign.dataprep
 species/infraspecific ranks) are retained in the returned \code{resources} for higher-rank matching
 (e.g. \code{c("genus", "family")}). Defaults to \code{NULL}, which keeps every rank present in
 \code{taxonomic_resources}.}
+
+\item{conservative}{Logical. For binomials against a limited reference, exclude
+misapplied records, try unambiguous named hybrids with an omitted multiplication
+sign after exact matches, and require fuzzy matches to retain the first word.
+WCVP artificial hybrids pointing to themselves count as accepted.
+Exact synonyms can still update to a different genus.}
 }
 \value{
 A named list of tibbles (and, for \code{species}, a further named list split by

@@ -190,6 +190,11 @@ taxonAlign_taxon_rank_specificity <- c(
 #'  not `NA` -- this is what lets `update_taxa()` resolve a matched name forward to its current
 #'  accepted name regardless of whether it matched an accepted name or a synonym. To map a table with
 #'  other column names onto this format interactively, see `taxonAlign.dataprep::build_taxonomic_reference()`.
+#' @param conservative Logical. For binomials against a limited reference, exclude
+#'   misapplied records, try unambiguous named hybrids with an omitted multiplication
+#'   sign after exact matches, and require fuzzy matches to retain the first word.
+#'   WCVP artificial hybrids pointing to themselves count as accepted.
+#'   Exact synonyms can still update to a different genus.
 #' @param taxon_ranks_to_check Optional character vector restricting which taxonomic ranks (besides
 #'  species/infraspecific ranks) are retained in the returned `resources` for higher-rank matching
 #'  (e.g. `c("genus", "family")`). Defaults to `NULL`, which keeps every rank present in
@@ -235,7 +240,8 @@ taxonAlign_taxon_rank_specificity <- c(
 #'
 #' @export
 prepare_taxonomic_resources <- function(taxonomic_resources = NULL,
-                                         taxon_ranks_to_check = NULL) {
+                                         taxon_ranks_to_check = NULL,
+                                         conservative = FALSE) {
 
   if (is.null(taxonomic_resources)) {
     stop(
@@ -263,6 +269,17 @@ prepare_taxonomic_resources <- function(taxonomic_resources = NULL,
   # sort below
   taxonomic_resources <- dplyr::bind_rows(resolved, .id = ".table_order") |>
     dplyr::mutate(.table_order = match(.data$.table_order, names(.env$resolved)))
+
+  if (conservative) {
+    taxonomic_resources <- dplyr::filter(
+      taxonomic_resources, !grepl("misapplied", .data$taxonomic_status, ignore.case = TRUE)
+    )
+    # WCVP marks a current cultivated hybrid with its own status.
+    current_hybrid <- taxonomic_resources$taxonomic_dataset == "WCVP" &
+      tolower(taxonomic_resources$taxonomic_status) == "artificial hybrid" &
+      taxonomic_resources$taxon_ID == taxonomic_resources$accepted_name_usage_ID
+    taxonomic_resources$taxonomic_status[which(current_hybrid)] <- "accepted"
+  }
 
   # dummy placeholder for blank cells -- fuzzy matching doesn't cope with blank/duplicate cells
   zzz <- "zzzz zzzz"
@@ -570,6 +587,7 @@ prepare_taxonomic_resources <- function(taxonomic_resources = NULL,
 
   # each dataset's version, which match_taxa() records in aligned_reason in place of the run date, as
   # APCalign does (#281 there): the same names against the same data give the same output
+  if (conservative) attr(resources, "conservative") <- TRUE
   attr(resources, "dataset_versions") <- dataset_versions
   resources
 }

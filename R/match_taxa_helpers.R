@@ -394,3 +394,19 @@ restore_display_names <- function(name, taxon_ID, all_taxa) {
   name[swap] <- paste0(display[swap], substring(name[swap], nchar(canonical[swap]) + 1))
   name
 }
+
+# Restrict candidates before choosing the closest one. An unrelated genus
+# could otherwise hide a valid spelling correction. Single words require equality.
+match_same_genus <- function(x, accepted_list, ...) {
+  if (!length(x)) return(character())
+  genus <- sub(" .*", "", x)
+  candidates <- sub(" .*", "", accepted_list)
+  keep <- candidates %in% genus
+  groups <- split(accepted_list[keep], candidates[keep])
+  hit <- rep(NA_character_, length(x))
+  for (g in names(groups)) {
+    i <- which(genus == g)
+    hit[i] <- fuzzy_match_column(x[i], groups[[g]], ...)
+  }
+  hit
+}
