@@ -165,6 +165,8 @@ align_taxa <- function(original_name,
     dplyr::filter(!duplicated(paste0(.data$original_name, .data$identifier))) |>
     dplyr::filter(APCalign::standardise_names(.data$original_name) != "")
 
+  scope <- attr(resources, "gbif_scope", exact = TRUE)
+  if (!is.null(scope)) taxa$tocheck <- screen_gbif(taxa$tocheck, scope)
   taxa <- redistribute(taxa)
 
   if (nrow(taxa$tocheck) > 0) {
@@ -197,7 +199,7 @@ align_taxa <- function(original_name,
       dplyr::select(
         "original_name", "cleaned_name", "aligned_name", "taxonomic_dataset", "taxon_rank",
         "taxonomic_status", "taxon_ID", "accepted_name_usage_ID", "aligned_reason", "alignment_code",
-        "chars_changed", "identifier"
+        "chars_changed", "identifier", dplyr::starts_with("gbif_")
       )
   }
 

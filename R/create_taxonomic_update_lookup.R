@@ -93,6 +93,9 @@ create_taxonomic_update_lookup <- function(original_name,
     message(paste(summarise_update_lookup(aligned_data, updated_data, taxonomic_splits), collapse = "\n"))
   }
 
+  scope_cols <- if ("gbif_match" %in% names(updated_data)) {
+    c("alignment_code", grep("^gbif_", names(updated_data), value = TRUE))
+  } else character()
   if (!full) {
     updated_data <- updated_data |>
       dplyr::select(
@@ -103,7 +106,7 @@ create_taxonomic_update_lookup <- function(original_name,
         # ...then taxonAlign's: the IDs traits.build taxon lists need (APCalign has these only with
         # `full = TRUE`), and the rest
         "taxon_ID", "taxon_ID_genus", "scientific_name_ID", "family", "taxonomic_status_aligned",
-        "alternative_possible_names", "identifier"
+        "alternative_possible_names", "identifier", dplyr::all_of(scope_cols)
       )
   }
 
