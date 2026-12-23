@@ -305,14 +305,17 @@ match_taxa <- function(
   pb <- if (progress) utils::txtProgressBar(min = 0, max = total_rows, style = 3) else NULL
   if (progress) on.exit(close(pb), add = TRUE)
 
+  conservative <- isTRUE(attr(resources, "conservative", exact = TRUE))
+  match_column <- if (conservative) match_same_genus else fuzzy_match_column
+
   ## fuzzy matching at genus (and other one-word, higher) ranks
   if (fuzzy_matches == TRUE) {
     fuzzy_match_genera <- function(x, y) {
-      fuzzy_match_column(x, y, max_distance_abs = 2, max_distance_rel = 0.35)
+      match_column(x, y, max_distance_abs = 2, max_distance_rel = 0.35)
     }
   } else {
     fuzzy_match_genera <- function(x, y) {
-      fuzzy_match_column(x, y, max_distance_abs = 0, max_distance_rel = 0.0)
+      match_column(x, y, max_distance_abs = 0, max_distance_rel = 0.0)
     }
   }
 
@@ -379,6 +382,11 @@ match_taxa <- function(
     "Exact match of taxon name to a synonymous scientific name (including authorship)",
     "match_01b_synonym_scientific_name_with_authorship", pb = pb)
   if (done(taxa)) return(finish_match_taxa(taxa))
+  if (conservative) {
+    # APCalign standardises the sign to x. Restore it for exact canonical matches.
+    signed <- grepl("^[^ ]+ [xX\u00d7] [^ ]+$", taxa$tocheck$cleaned_name)
+    taxa$tocheck$cleaned_name[signed] <- sub(" [xX] ", " \u00d7 ", taxa$tocheck$cleaned_name[signed])
+  }
   taxa <- match_reference_name(taxa, accepted, "cleaned_name", "canonical_name",
     "Exact match of taxon name to an accepted/valid canonical name once punctuation and filler words are removed",
     "match_01c_accepted_canonical_name", pb = pb)
@@ -387,6 +395,24 @@ match_taxa <- function(
     "Exact match of taxon name to a synonymous canonical name once punctuation and filler words are removed",
     "match_01d_synonym_canonical_name", pb = pb)
   if (done(taxa)) return(finish_match_taxa(taxa))
+
+  if (conservative) {
+    # Keep the reference spelling and IDs. Only the comparison key loses the sign.
+    hybrids_table <- dplyr::bind_rows(lapply(list(accepted, synonyms), function(tbl) {
+      tbl[tbl$taxon_rank %in% "species" &
+            grepl("^[^ ]+ \u00d7 ?[^ ]+$", tbl$canonical_name), ]
+    }))
+    # Multiple authors may refer to the same taxon (Tilia × vulgaris).
+    hybrids_table <- dplyr::distinct(hybrids_table, .data$canonical_name,
+      .data$taxonomic_dataset, .data$accepted_name_usage_ID, .keep_all = TRUE)
+    key <- sub(" \u00d7 ?", " ", hybrids_table$canonical_name)
+    hybrids_table$unsigned <- key
+    unique_key <- !duplicated(key) & !duplicated(key, fromLast = TRUE)
+    taxa <- match_reference_name(taxa, hybrids_table[unique_key, ], "cleaned_name", "unsigned",
+      "Exact match to a named hybrid with the multiplication sign omitted",
+      "match_01e_unsigned_hybrid", pb = pb)
+    if (done(taxa)) return(finish_match_taxa(taxa))
+  }
 
   # ---- match_02a: "Genus (Subgenus) sp." ------------------------------------------------------------
   # Exact, then fuzzy, against the "Genus (Subgenus)" pairs; whatever's left of this shape falls back to
@@ -608,7 +634,7 @@ match_taxa <- function(
   }
 
   # ---- match_05: fuzzy canonical name --------------------------------------------------------------
-  taxa$tocheck$fuzzy_match_cleaned <- fuzzy_match_column(
+  taxa$tocheck$fuzzy_match_cleaned <- match_column(
     taxa$tocheck$stripped_name, accepted$stripped_canonical, fuzzy_abs_dist, fuzzy_rel_dist
   )
   taxa <- match_reference_name(taxa, accepted, "fuzzy_match_cleaned", "stripped_canonical",
@@ -616,7 +642,7 @@ match_taxa <- function(
     "match_05a_fuzzy_accepted_canonical_name", distance_from = "stripped_name", pb = pb)
   if (done(taxa)) return(finish_match_taxa(taxa))
   if (!is.null(synonyms) && nrow(synonyms) > 0) {
-    taxa$tocheck$fuzzy_match_cleaned_synonym <- fuzzy_match_column(
+    taxa$tocheck$fuzzy_match_cleaned_synonym <- match_column(
       taxa$tocheck$stripped_name, synonyms$stripped_canonical, fuzzy_abs_dist, fuzzy_rel_dist
     )
     taxa <- match_reference_name(taxa, synonyms, "fuzzy_match_cleaned_synonym", "stripped_canonical",
@@ -661,7 +687,7 @@ match_taxa <- function(
   # ---- match_07: imprecise fuzzy canonical name (opt-in; APCalign 07) -------------------------------
   # Up to 5 characters and 25% different, with the first two letters of the epithet agreeing.
   if (imprecise_fuzzy_matches) {
-    taxa$tocheck$fuzzy_match_cleaned_imprecise <- fuzzy_match_column(
+    taxa$tocheck$fuzzy_match_cleaned_imprecise <- match_column(
       taxa$tocheck$stripped_name, accepted$stripped_canonical,
       imprecise_fuzzy_abs_dist, imprecise_fuzzy_rel_dist, epithet_letters = 2
     )
@@ -670,7 +696,7 @@ match_taxa <- function(
       "match_07a_imprecise_fuzzy_accepted_canonical_name", distance_from = "stripped_name", pb = pb)
     if (done(taxa)) return(finish_match_taxa(taxa))
     if (!is.null(synonyms) && nrow(synonyms) > 0) {
-      taxa$tocheck$fuzzy_match_cleaned_synonym_imprecise <- fuzzy_match_column(
+      taxa$tocheck$fuzzy_match_cleaned_synonym_imprecise <- match_column(
         taxa$tocheck$stripped_name, synonyms$stripped_canonical,
         imprecise_fuzzy_abs_dist, imprecise_fuzzy_rel_dist, epithet_letters = 2
       )
@@ -707,7 +733,7 @@ match_taxa <- function(
     "Exact match of the first three words of the taxon name to a synonymous canonical name",
     "match_09b_trinomial_exact_synonym", pb = pb)
   if (done(taxa)) return(finish_match_taxa(taxa))
-  taxa$tocheck$fuzzy_match_trinomial <- fuzzy_match_column(
+  taxa$tocheck$fuzzy_match_trinomial <- match_column(
     taxa$tocheck$trinomial, accepted$trinomial, fuzzy_abs_dist, fuzzy_rel_dist
   )
   taxa <- match_reference_name(taxa, accepted, "fuzzy_match_trinomial", "trinomial",
@@ -715,7 +741,7 @@ match_taxa <- function(
     "match_09c_trinomial_fuzzy_accepted", distance_from = "trinomial", pb = pb)
   if (done(taxa)) return(finish_match_taxa(taxa))
   if (!is.null(synonyms) && nrow(synonyms) > 0) {
-    taxa$tocheck$fuzzy_match_trinomial_synonym <- fuzzy_match_column(
+    taxa$tocheck$fuzzy_match_trinomial_synonym <- match_column(
       taxa$tocheck$trinomial, synonyms$trinomial, fuzzy_abs_dist, fuzzy_rel_dist
     )
     taxa <- match_reference_name(taxa, synonyms, "fuzzy_match_trinomial_synonym", "trinomial",
@@ -739,7 +765,7 @@ match_taxa <- function(
     "Exact match of the first two words of the taxon name to a synonymous canonical name",
     "match_10b_binomial_exact_synonym", only = no_bracket(taxa), pb = pb)
   if (done(taxa)) return(finish_match_taxa(taxa))
-  taxa$tocheck$fuzzy_match_binomial <- fuzzy_match_column(
+  taxa$tocheck$fuzzy_match_binomial <- match_column(
     taxa$tocheck$binomial, accepted$binomial, fuzzy_abs_dist, fuzzy_rel_dist, epithet_letters = 2
   )
   taxa <- match_reference_name(taxa, accepted, "fuzzy_match_binomial", "binomial",
@@ -747,7 +773,7 @@ match_taxa <- function(
     "match_10c_binomial_fuzzy_accepted", only = no_bracket(taxa), distance_from = "binomial", pb = pb)
   if (done(taxa)) return(finish_match_taxa(taxa))
   if (!is.null(synonyms) && nrow(synonyms) > 0) {
-    taxa$tocheck$fuzzy_match_binomial_synonym <- fuzzy_match_column(
+    taxa$tocheck$fuzzy_match_binomial_synonym <- match_column(
       taxa$tocheck$binomial, synonyms$binomial, fuzzy_abs_dist, fuzzy_rel_dist, epithet_letters = 2
     )
     taxa <- match_reference_name(taxa, synonyms, "fuzzy_match_binomial_synonym", "binomial",
